@@ -16,6 +16,8 @@ let idFormulario = '';
 let isTelaCriacao = true;
 
 // VARIÁVEIS DE ACESSO
+
+let telaAtual = 'criacao'; // 'criacao' | 'lista' | 'insights'
 let emailLogado = "";
 let isAdmin = false;
 let regionalDoUsuario = "";
@@ -29,6 +31,16 @@ const MAPA_REGIONAIS = {
   'giovanna.gomes@totalexpress.com.br': 'CO/N'
 };
 const EMAIL_ADMIN = 'ronady.santos@totalexpress.com.br';
+
+// Cores usadas nos gráficos de insights
+const CORES_STATUS = {
+  'Concluído': '#16a34a',
+  'Em Andamento': '#2563eb',
+  'Pendente de preenchimento': '#d97706',
+  'Pendente': '#e0a100',
+  'Cancelado': '#9ca3af',
+  'Finalizado': '#16a34a'
+};
 
 // LOGIN
 const telaLogin = document.getElementById('telaLogin');
@@ -45,20 +57,20 @@ if (sessionStorage.getItem('usuarioAutenticado')) {
 formLogin.addEventListener('submit', async (e) => {
   e.preventDefault();
   const email = loginEmail.value.trim().toLowerCase();
-  
+
 //Verifica se pertence ao domínio permitido
   if (!email.endsWith(DOMINIO_PERMITIDO)) {
     mostrarErroLogin('Use seu e-mail corporativo ' + DOMINIO_PERMITIDO);
     return;
   }
-  
+
  // Desabilita o botão e mostra spinner durante a verificação
   const botao = formLogin.querySelector('button');
   const textoOriginal = botao.innerHTML;
   botao.disabled = true;
   botao.innerHTML = '<svg class="ic" viewBox="0 0 24 24" style="animation: girar 1s linear infinite;"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg> Verificando...';
   loginErro.hidden = true;
-  
+
   // Cria timeout de 15s para evitar travamento caso o servidor não responda
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), 15000);
@@ -75,11 +87,11 @@ formLogin.addEventListener('submit', async (e) => {
     if (!resp.ok) throw new Error('HTTP ' + resp.status);
 
     const dados = await resp.json();
-    
+
 // Se válido, salva na sessão e libera o acesso
     if (dados.valido) {
-      sessionStorage.setItem('usuarioAutenticado', email); 
-      liberarAcesso(email); 
+      sessionStorage.setItem('usuarioAutenticado', email);
+      liberarAcesso(email);
     } else {
       mostrarErroLogin(dados.mensagem || 'E-mail não encontrado ou conta inativa.');
     }
@@ -90,7 +102,7 @@ formLogin.addEventListener('submit', async (e) => {
       mostrarErroLogin('E-mail não corporativo ou conta inativa.');
     }
   } finally {
-    
+
     // Restaura o botão ao estado original
     clearTimeout(timeoutId);
     botao.disabled = false;
@@ -102,30 +114,30 @@ formLogin.addEventListener('submit', async (e) => {
 function liberarAcesso(nomeUsuario) {
   telaLogin.hidden = true;
   telaLogin.style.display = 'none';
-  
+
   emailLogado = nomeUsuario.toLowerCase();
-  
+
   if (emailLogado === EMAIL_ADMIN) {
-    
+
      // Caso ADMIN: vê tudo, começa na tela de criação
     isAdmin = true;
     regionalDoUsuario = "TODAS";
     mostrarTelaCriacao();
   } else if (MAPA_REGIONAIS[emailLogado]) {
-    
+
      // Trava o select de regional para esta pessoa
     isAdmin = false;
     regionalDoUsuario = MAPA_REGIONAIS[emailLogado];
-    
+
 
     const selectRegional = form.elements['regional'];
     selectRegional.innerHTML = `<option>${regionalDoUsuario}</option>`;
     selectRegional.classList.add('bloqueado');
-    
+
     // Se veio com ?id= na URL, abre direto aquele formulário; senão vai pra lista
     const urlParams = new URLSearchParams(window.location.search);
     const idDaUrl = urlParams.get('id');
-    
+
     if (idDaUrl) {
       carregarFormularios(idDaUrl);
       window.history.replaceState({}, document.title, window.location.pathname);
@@ -133,7 +145,7 @@ function liberarAcesso(nomeUsuario) {
       mostrarTelaLista();
     }
   } else {
-    
+
      // E-mail existe no domínio, mas não tem permissão mapeada
     alert('Acesso negado. Seu e-mail não possui permissão de acesso.\nContate o administrador.');
     sessionStorage.removeItem('usuarioAutenticado');
@@ -147,7 +159,7 @@ function mostrarErroLogin(msg) {
   loginErro.hidden = false;
 }
 
-// FUNÇÕES AUXILIARES 
+// FUNÇÕES AUXILIARES
 
 // Wrapper de fetch para chamar os fluxos do Power Automate
 async function chamarFluxo(payload, url) {
@@ -192,7 +204,7 @@ function gerarIdFormulario() {
   return id;
 }
 
-// Extrai o ID do formulário de um item 
+// Extrai o ID do formulário de um item
 function lerIdFormulario(item) {
   for (const chave of Object.keys(item)) {
     if (chave.toLowerCase().replace(/[^a-z]/g, '') === 'idformulario' && item[chave]) {
@@ -259,61 +271,70 @@ function filtrarPorPermissao(itens) {
 
 // Exibe a tela de criação de nova ocorrência (somente admin)
 function mostrarTelaCriacao() {
-  if (!isAdmin) return;
-  
+  // Regionais não podem criar ocorrências: voltam para a lista
+  if (!isAdmin) { mostrarTelaLista(); return; }
+
   isTelaCriacao = true;
+  telaAtual = 'criacao';
+  document.getElementById('painelInsights').style.display = 'none';
+  document.querySelector('.layout').classList.remove('com-insights');
+  document.getElementById('painelFormulario').style.display = '';
   form.reset();
   idEmEdicao = null;
   idFormulario = gerarIdFormulario();
   mostrarId();
   atualizarContadores();
-  
+
   // Desbloqueia todos os campos
   form.querySelectorAll('.bloqueado').forEach(c => c.classList.remove('bloqueado'));
   form.querySelectorAll('input, select, textarea').forEach(c => { c.readOnly = false; c.disabled = false; });
 
   document.getElementById('tituloFormulario').textContent = 'Nova Ocorrência';
   document.getElementById('camposExtras').style.display = 'none';
-  
+
   // Esconde o painel da lista e ajusta o layout
   document.getElementById('painelLista').style.display = 'none';
   document.querySelector('.layout').classList.add('sem-lista');
-  
+
  // Ajusta botões visíveis
   document.getElementById('btnVerLista').style.display = 'inline-flex';
   document.getElementById('btnEnviarOcorrencia').style.display = 'inline-flex';
   document.getElementById('btnVoltarLista').style.display = 'none';
   document.getElementById('btnConcluir').style.display = 'none';
   document.getElementById('btnSalvarProgresso').style.display = 'none';
-  
+
   document.getElementById('avisoEdicao').hidden = true;
 }
 
 // Exibe a tela de listagem de ocorrências
 function mostrarTelaLista() {
   isTelaCriacao = false;
-  document.getElementById('painelLista').style.display = 'block'; 
+  telaAtual = 'lista';
+  document.getElementById('painelInsights').style.display = 'none';
+  document.querySelector('.layout').classList.remove('com-insights');
+  document.getElementById('painelFormulario').style.display = '';
+  document.getElementById('painelLista').style.display = 'block';
   document.querySelector('.layout').classList.remove('sem-lista');
-  
+
   document.getElementById('tituloFormulario').textContent = 'Detalhes da Ocorrência';
   document.getElementById('camposExtras').style.display = 'block';
-  
+
  // Ajusta botões visíveis
   document.getElementById('btnVerLista').style.display = 'none';
   document.getElementById('btnEnviarOcorrencia').style.display = 'none';
   document.getElementById('btnSalvarProgresso').style.display = 'none';
   document.getElementById('btnConcluir').style.display = 'none';
-  
+
   if (isAdmin) {
     document.getElementById('btnVoltarLista').style.display = 'inline-flex';
   } else {
     document.getElementById('btnVoltarLista').style.display = 'none';
   }
-  
+
   carregarFormularios();
 }
 
-//  LISTAGEM 
+//  LISTAGEM
 
 // Configura os botões de filtro (Todos / Pendente / Finalizado)
 document.querySelectorAll('.filtros button').forEach(btn => {
@@ -336,7 +357,7 @@ async function carregarFormularios(idParaAbrir = null) {
     const validos = dadosBrutos.filter(item => item && (JSON.stringify(item).includes('problema') || JSON.stringify(item).includes('Problema')));
 
     todosOsItens = filtrarPorPermissao(validos);
-    
+
     // Mantém apenas itens que tenham campos de "problema"
     todosOsItens.sort((a, b) => Number(b.ID || b.id || 0) - Number(a.ID || a.id || 0));
 
@@ -369,13 +390,13 @@ function desenharLista() {
   };
 
   const base = filtrarPorPermissao(todosOsItens);
-  
+
    // Helper: verifica se o status é "finalizado/concluído"
     const ehFinalizado = (v) => {
     const s = String(v || '').trim().toLowerCase();
     return s === 'finalizado' || s === 'concluído' || s === 'concluido';
   };
-  
+
   // Aplica o filtro atual
   let itensFiltrados = base;
   if (filtroAtual === 'pendente') {
@@ -388,12 +409,12 @@ function desenharLista() {
     lista.innerHTML = '<p class="vazio">Nenhuma ocorrência encontrada.</p>';
     return;
   }
-  
+
   // Paginação
   const totalPaginas = Math.ceil(itensFiltrados.length / POR_PAGINA);
   if (paginaAtual > totalPaginas) paginaAtual = totalPaginas;
   const itensDaPagina = itensFiltrados.slice((paginaAtual - 1) * POR_PAGINA, paginaAtual * POR_PAGINA);
-  
+
 // Monta cada cartão
   itensDaPagina.forEach(item => {
     const idItem = pegarValor(item, ['ID', 'id', 'Id']) || 'N/A';
@@ -407,11 +428,11 @@ function desenharLista() {
     const isFinalizado = String(statusItem).toLowerCase() === 'finalizado' || String(statusItem).toLowerCase() === 'concluído';
 
     let idExibicao = lerIdFormulario(item) || idItem;
-    
+
     // Se ainda vier "guid()" por algum motivo, esconde
     if (idExibicao === 'guid()' || idExibicao === 'guid') {
-        idExibicao = 'N/D'; 
-    } 
+        idExibicao = 'N/D';
+    }
     // Se for um GUID válido (maior que 10 caracteres), mostra só o começo
     else if (idExibicao.length > 10) {
         idExibicao = idExibicao.substring(0, 8) + '...';
@@ -422,7 +443,7 @@ function desenharLista() {
       criar('strong', '', String(problemaItem).length > 45 ? String(problemaItem).slice(0, 45) + '...' : String(problemaItem)),
       criar('p', '', 'Reg: ' + regionalItem + ' • Área: ' + areaItem + ' • ID: ' + idExibicao)
     );
-    
+
   // Linha de data de abertura
     const data = formatarData(pegarValor(item, ['criadoEm', 'CriadoEm', 'Data', 'Created', 'Criado']));
     if (data) {
@@ -450,7 +471,7 @@ function desenharLista() {
       linhaPlano.append(pedacos.join(' • '));
       info.append(linhaPlano);
     }
-    
+
     // Botão de ação do cartão
     const botao = criar('button', 'b-azul', isFinalizado ? 'Visualizar' : 'Continuar');
     botao.type = 'button';
@@ -459,7 +480,7 @@ function desenharLista() {
     cartao.append(info, botao);
     lista.appendChild(cartao);
   });
-  
+
  // Paginação (só aparece se houver mais de uma página)
   if (totalPaginas > 1) {
     const nav = criar('div', 'paginacao');
@@ -476,7 +497,7 @@ function desenharLista() {
 // Abre um item específico no formulário, aplica bloqueios e ajusta botões
 function abrirFormulario(item) {
    isTelaCriacao = false;
-  
+
   // Helper local: busca valor por nome de chave (mesmo padrão dos outros)
   const pegarValor = (nomes) => {
     for (let n of nomes) if (item[n] !== undefined && item[n] !== null && String(item[n]).trim() !== '') return item[n];
@@ -499,7 +520,7 @@ function abrirFormulario(item) {
   form.elements['responsavel'].value = pegarValor(['Responsavel', 'responsavel', 'Responsável']);
   form.elements['status'].value = pegarValor(['Status', 'status']) || 'Pendente de preenchimento';
   form.elements['comentario'].value = pegarValor(['Comentario', 'comentario', 'Comentário']);
-  
+
   // Carrega as 4 datas (com fallback para os nomes antigos)
   const mapaDatas = {
     dataPrevisaoInicio:    ['DataPrevisaoInicio',    'dataPrevisaoInicio',    'PrevisaoInicio'],
@@ -514,15 +535,18 @@ function abrirFormulario(item) {
   });
 
   // Muda layout para a tela de tratativa
+  document.getElementById('painelInsights').style.display = 'none';
+  document.querySelector('.layout').classList.remove('com-insights');
+  document.getElementById('painelFormulario').style.display = '';
   document.getElementById('tituloFormulario').textContent = 'Tratativa da Ocorrência';
   document.getElementById('camposExtras').style.display = 'block';
   document.getElementById('painelLista').style.display = 'none';
   document.querySelector('.layout').classList.add('sem-lista');
-  
+
    // Ajuste de botões na tela de tratativa
   document.getElementById('btnVerLista').style.display = 'none';
   document.getElementById('btnEnviarOcorrencia').style.display = 'none';
-  
+
   if (isAdmin) {
     document.getElementById('btnVoltarLista').style.display = 'inline-flex';
   } else {
@@ -531,21 +555,21 @@ function abrirFormulario(item) {
 
   // Regras de Bloqueio
 
-  
+
   const situacao = String(pegarValor(['Situacao', 'situacao', 'Status', 'status'])).toLowerCase();
-  
+
   // Limpa bloqueios anteriores
   form.querySelectorAll('.bloqueado').forEach(c => c.classList.remove('bloqueado'));
   form.querySelectorAll('input, select, textarea').forEach(c => { c.readOnly = false; c.disabled = false; });
   document.getElementById('avisoEdicao').hidden = true;
-  
+
 // Não-admin sempre tem a regional travada
   if (!isAdmin) {
     const selectRegional = form.elements['regional'];
     selectRegional.classList.add('bloqueado');
     selectRegional.disabled = true;
   }
-  
+
 // Pendente de preenchimento: bloqueia campos iniciais
   if (situacao === 'pendente de preenchimento' || situacao === 'pendente') {
     ['regional', 'area', 'problema'].forEach(id => {
@@ -556,7 +580,7 @@ function abrirFormulario(item) {
     document.getElementById('textoAvisoEdicao').textContent = 'Os campos iniciais estão bloqueados. Preencha a tratativa.';
     document.getElementById('avisoEdicao').hidden = false;
     document.getElementById('btnConcluir').style.display = 'inline-flex';
-    
+
     // Finalizado: bloqueia tudo, só status/comentário editáveis
   } else if (situacao === 'finalizado' || situacao === 'concluído') {
     ['regional', 'area', 'problema', 'causa', 'plano', 'responsavel',
@@ -569,16 +593,16 @@ function abrirFormulario(item) {
     document.getElementById('avisoEdicao').hidden = false;
     document.getElementById('btnConcluir').style.display = 'inline-flex';
   } else {
-    
+
     // Em andamento: nada bloqueado, pode concluir
     document.getElementById('btnConcluir').style.display = 'inline-flex';
   }
-  
+
 // Botão "Salvar progresso" só aparece para regional em item não finalizado
   const btnSalvar = document.getElementById('btnSalvarProgresso');
   const jaFinalizado = (situacao === 'finalizado' || situacao === 'concluído');
   btnSalvar.style.display = (!isAdmin && !jaFinalizado) ? 'inline-flex' : 'none';
-  
+
 // Rola o formulário para o topo da viewport
   document.getElementById('formPlano').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
@@ -600,7 +624,7 @@ document.getElementById('btnSalvarProgresso').addEventListener('click', async fu
   botao.innerHTML = 'Salvando...';
 
   try {
-    
+
     // Se ainda estava "Pendente de preenchimento", vira "Em Andamento"
     const campoStatus = form.elements['status'];
     if (campoStatus.value === 'Pendente de preenchimento') campoStatus.value = 'Em Andamento';
@@ -627,30 +651,30 @@ document.getElementById('btnSalvarProgresso').addEventListener('click', async fu
 // Submit principal do formulário: cria (tela de criação) OU conclui (tela de tratativa)
 form.addEventListener('submit', async function (e) {
   e.preventDefault();
-  
+
   // Se for a tela de criação (Nova Ocorrência)
   if (isTelaCriacao) {
-    
+
     // Validação mínima dos campos obrigatórios
     if (!form.elements['regional'].value || !form.elements['area'].value || !form.elements['problema'].value) {
       alert('Preencha a Regional, Área e o Problema identificado.');
       return;
     }
-    
+
     const botao = document.getElementById('btnEnviarOcorrencia');
     botao.disabled = true;
     botao.innerHTML = 'Enviando...';
 
     try {
-      const resposta = await chamarFluxo({ 
-        ...lerCampos(), 
-        acao: 'criar', 
-        idFormulario: idFormulario, 
-        situacao: 'Pendente de preenchimento' 
+      const resposta = await chamarFluxo({
+        ...lerCampos(),
+        acao: 'criar',
+        idFormulario: idFormulario,
+        situacao: 'Pendente de preenchimento'
       }, URL_SALVAR);
-      
+
       if (resposta && resposta.sucesso === false) {
-        alert(resposta.mensagem); 
+        alert(resposta.mensagem);
       } else {
         alert('Ocorrência enviada com sucesso! O e-mail foi disparado para a Regional.');
         mostrarTelaLista();
@@ -661,8 +685,8 @@ form.addEventListener('submit', async function (e) {
     }
     botao.disabled = false;
     botao.innerHTML = '<svg class="ic" viewBox="0 0 24 24"><line x1="22" x2="11" y1="2" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg> Enviar Ocorrência';
-  } 
-    
+  }
+
   // Se for a tela de Tratativa (Concluir)
   else {
     const botao = document.getElementById('btnConcluir');
@@ -671,11 +695,11 @@ form.addEventListener('submit', async function (e) {
 
     try {
             form.elements['status'].value = 'Concluído';   // normaliza o valor do <select>
-      await chamarFluxo({ 
-        ...lerCampos(), 
-        acao: 'atualizar', 
-        id: idEmEdicao, 
-        idFormulario: idFormulario, 
+      await chamarFluxo({
+        ...lerCampos(),
+        acao: 'atualizar',
+        id: idEmEdicao,
+        idFormulario: idFormulario,
         situacao: 'Finalizado',
         status: 'Concluído'                          // garante valor consistente
       }, URL_SALVAR);
@@ -730,3 +754,220 @@ btnSair.addEventListener('click', () => {
   // 2) Redireciona para o topo da página (limpa ?id=... se houver)
   window.location.href = window.location.pathname;
 });
+
+// ==================== INSIGHTS & GRÁFICOS ====================
+
+const ICONE_ALERTA = {
+  perigo: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>',
+  aviso: '<circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>',
+  ok: '<path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/>',
+  info: '<circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>'
+};
+
+function ehFinalizadoIns(item, pegar) {
+  const s = String(pegar(item, ['Situacao', 'situacao', 'Status', 'status']) || '').trim().toLowerCase();
+  return s === 'finalizado' || s === 'concluído' || s === 'concluido';
+}
+
+function diasAtraso(item, pegar) {
+  if (ehFinalizadoIns(item, pegar)) return 0;
+  const dPrev = pegar(item, ['DataPrevisaoConclusao', 'dataPrevisaoConclusao', 'PrevisaoConclusao', 'Prazo', 'prazo']);
+  if (!dPrev) return 0;
+  const prev = new Date(dPrev);
+  if (isNaN(prev)) return 0;
+  const hoje = new Date(); hoje.setHours(0, 0, 0, 0);
+  const diff = Math.floor((hoje - prev) / 86400000);
+  return diff > 0 ? diff : 0;
+}
+
+function mostrarTelaInsights() {
+  telaAtual = 'insights';
+  document.getElementById('painelFormulario').style.display = 'none';
+  document.getElementById('painelLista').style.display = 'none';
+  document.getElementById('painelInsights').style.display = 'flex';
+  const layout = document.querySelector('.layout');
+  layout.classList.remove('sem-lista');
+  layout.classList.add('com-insights');
+  carregarInsights();
+}
+
+async function carregarInsights() {
+  try {
+    const res = await chamarFluxo({ acao: 'listar', emailLogado: emailLogado }, URL_LISTAR);
+    const dadosBrutos = res.value || res.itens || res;
+    const validos = dadosBrutos.filter(item => item && (JSON.stringify(item).includes('problema') || JSON.stringify(item).includes('Problema')));
+    todosOsItens = filtrarPorPermissao(validos);
+    desenharInsights(todosOsItens);
+  } catch (erro) {
+    console.error(erro);
+    document.getElementById('kpisInsights').innerHTML = '';
+    document.getElementById('listaAlertas').innerHTML = '<div class="insights-vazio">Não foi possível carregar os dados. Tente novamente.</div>';
+  }
+}
+
+function desenharInsights(itens) {
+  const pegar = (item, nomes) => {
+    for (let n of nomes) if (item[n] !== undefined && item[n] !== null && String(item[n]).trim() !== '') return item[n];
+    for (let chave of Object.keys(item)) if (nomes.some(n => chave.toLowerCase().includes(n.toLowerCase()))) return item[chave];
+    return null;
+  };
+
+  const total = itens.length;
+  const finalizados = itens.filter(i => ehFinalizadoIns(i, pegar)).length;
+  const atrasados = itens.filter(i => diasAtraso(i, pegar) > 0).length;
+  const pendentes = total - finalizados;
+  const taxa = total ? Math.round((finalizados / total) * 100) : 0;
+
+  // ===== KPIs =====
+  const kpis = [
+    { classe: 'total', numero: total, rotulo: 'Total de Ocorrências', icone: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/>' },
+    { classe: 'pend', numero: pendentes, rotulo: 'Pendentes / Em andamento', icone: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>' },
+    { classe: 'atras', numero: atrasados, rotulo: 'Atrasadas', icone: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>' },
+    { classe: 'env', numero: finalizados, rotulo: 'Concluídas', icone: '<path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/>' },
+    { classe: 'taxa', numero: taxa + '%', rotulo: 'Taxa de Conclusão', icone: '<path d="M3 3v18h18"/><path d="M7 15l4-6 3 4 5-8"/>' }
+  ];
+  document.getElementById('kpisInsights').innerHTML = kpis.map(k => `
+    <div class="kpi ${k.classe}">
+      <div class="kpi-icone"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${k.icone}</svg></div>
+      <div><span class="kpi-num">${k.numero}</span><span class="kpi-rotulo">${k.rotulo}</span></div>
+    </div>`).join('');
+
+  // ===== Donut de status =====
+  const contagemStatus = {};
+  itens.forEach(i => {
+    let s = String(pegar(i, ['Situacao', 'situacao']) || '').trim();
+    let st = String(pegar(i, ['Status', 'status']) || '').trim();
+    if (s.toLowerCase() === 'finalizado') st = 'Concluído';
+    if (!st) st = 'Sem status';
+    contagemStatus[st] = (contagemStatus[st] || 0) + 1;
+  });
+
+  const donut = document.getElementById('donutStatus');
+  const legenda = document.getElementById('legendaStatus');
+  donut.dataset.total = total;
+
+  if (!total) {
+    donut.style.background = 'conic-gradient(var(--borda) 0 1turn)';
+    legenda.innerHTML = '<span style="color:var(--suave);font-size:13px">Nenhuma ocorrência registrada.</span>';
+  } else {
+    let acumulado = 0;
+    const partes = [];
+    Object.entries(contagemStatus).forEach(([nome, qtd]) => {
+      const ini = (acumulado / total) * 100;
+      acumulado += qtd;
+      const fim = (acumulado / total) * 100;
+      const cor = CORES_STATUS[nome] || '#94a3b8';
+      partes.push(`${cor} ${ini}% ${fim}%`);
+    });
+    donut.style.background = `conic-gradient(${partes.join(', ')})`;
+    legenda.innerHTML = Object.entries(contagemStatus)
+      .sort((a, b) => b[1] - a[1])
+      .map(([nome, qtd]) => `
+        <div class="legenda-item">
+          <span class="legenda-cor" style="background:${CORES_STATUS[nome] || '#94a3b8'}"></span>
+          <span>${nome}</span>
+          <b>${qtd}</b><small>(${Math.round(qtd / total * 100)}%)</small>
+        </div>`).join('');
+  }
+
+  // ===== Barras horizontais (Regional e Área) =====
+  function desenharBarras(elId, campo) {
+    const contagem = {};
+    itens.forEach(i => {
+      const v = String(pegar(i, campo) || 'N/D').trim() || 'N/D';
+      contagem[v] = (contagem[v] || 0) + 1;
+    });
+    const el = document.getElementById(elId);
+    const entradas = Object.entries(contagem).sort((a, b) => b[1] - a[1]);
+    if (!entradas.length) { el.innerHTML = '<p class="vazio">Sem dados.</p>'; return; }
+    const max = entradas[0][1];
+    el.innerHTML = entradas.map(([rotulo, qtd]) => `
+      <div class="barra-linha" title="${rotulo}: ${qtd}">
+        <span class="rotulo">${rotulo}</span>
+        <div class="barra-trilho"><div class="barra-fill" data-w="${Math.max(4, (qtd / max) * 100)}"></div></div>
+        <span class="barra-valor">${qtd}</span>
+      </div>`).join('');
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      el.querySelectorAll('.barra-fill').forEach(b => b.style.width = b.dataset.w + '%');
+    }));
+  }
+  desenharBarras('barrasRegional', ['Regional', 'regional']);
+  desenharBarras('barrasArea', ['Area', 'area']);
+
+  // ===== Colunas por mês (últimos 6 meses) =====
+  const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+  const agora = new Date();
+  const chaves = [];
+  for (let i = 5; i >= 0; i--) {
+    const d = new Date(agora.getFullYear(), agora.getMonth() - i, 1);
+    chaves.push({ chave: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`, rotulo: MESES[d.getMonth()] });
+  }
+  const porMes = {};
+  chaves.forEach(c => porMes[c.chave] = 0);
+  itens.forEach(i => {
+    const raw = pegar(i, ['criadoEm', 'CriadoEm', 'Data', 'Created', 'Criado']);
+    if (!raw) return;
+    const d = new Date(raw);
+    if (isNaN(d)) return;
+    const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    if (k in porMes) porMes[k]++;
+  });
+  const maxMes = Math.max(1, ...Object.values(porMes));
+  const elMes = document.getElementById('colunasMes');
+  const semDatas = Object.values(porMes).every(v => v === 0);
+  elMes.innerHTML = chaves.map(c => `
+    <div class="coluna" title="${c.rotulo}: ${porMes[c.chave]} ocorrência(s)">
+      <span class="coluna-valor">${porMes[c.chave]}</span>
+      <div class="coluna-fill" data-h="${(porMes[c.chave] / maxMes) * 100}"></div>
+      <span class="coluna-rotulo">${c.rotulo}</span>
+    </div>`).join('');
+  if (semDatas) elMes.insertAdjacentHTML('beforebegin', '');
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    elMes.querySelectorAll('.coluna-fill').forEach(b => {
+      b.style.height = Math.max(2, Number(b.dataset.h)) + '%';
+    });
+  }));
+
+  // ===== Alertas automáticos =====
+  const alertas = [];
+  if (atrasados > 0) {
+    alertas.push({ tipo: 'perigo', texto: `<b>${atrasados}</b> ocorrência(s) com prazo de conclusão vencido. Priorize a tratativa dessas ocorrências.` });
+  }
+  const semPlano = itens.filter(i => !ehFinalizadoIns(i, pegar) && !String(pegar(i, ['Plano', 'plano']) || '').trim());
+  if (semPlano.length > 0) {
+    alertas.push({ tipo: 'aviso', texto: `<b>${semPlano.length}</b> ocorrência(s) pendente(s) ainda sem plano de ação definido.` });
+  }
+  const maisRegional = Object.entries((() => { const c = {}; itens.forEach(i => { const v = String(pegar(i, ['Regional', 'regional']) || 'N/D'); c[v] = (c[v] || 0) + 1; }); return c; })()).sort((a, b) => b[1] - a[1])[0];
+  if (maisRegional && total > 0) {
+    const pct = Math.round(maisRegional[1] / total * 100);
+    if (pct >= 40) alertas.push({ tipo: 'info', texto: `A regional <b>${maisRegional[0]}</b> concentra <b>${pct}%</b> das ocorrências — avalie causas estruturais locais.` });
+  }
+  const maisArea = Object.entries((() => { const c = {}; itens.forEach(i => { const v = String(pegar(i, ['Area', 'area']) || 'N/D'); c[v] = (c[v] || 0) + 1; }); return c; })()).sort((a, b) => b[1] - a[1])[0];
+  if (maisArea && total > 0) {
+    const pct = Math.round(maisArea[1] / total * 100);
+    if (pct >= 40) alertas.push({ tipo: 'info', texto: `A área <b>${maisArea[0]}</b> é responsável por <b>${pct}%</b> das ocorrências registradas.` });
+  }
+  if (total > 0 && taxa >= 80) {
+    alertas.push({ tipo: 'ok', texto: `Excelente! Taxa de conclusão de <b>${taxa}%</b> — acima da meta de 80%.` });
+  } else if (total > 0) {
+    alertas.push({ tipo: 'aviso', texto: `Taxa de conclusão atual: <b>${taxa}%</b>. Meta recomendada: 80%.` });
+  }
+  if (!alertas.length) {
+    alertas.push({ tipo: 'info', texto: 'Nenhum alerta no momento. Registre ocorrências para gerar insights.' });
+  }
+
+  document.getElementById('listaAlertas').innerHTML = alertas.map(a => `
+    <div class="alerta ${a.tipo}">
+      <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONE_ALERTA[a.tipo]}</svg>
+      <span>${a.texto}</span>
+    </div>`).join('');
+}
+
+// Botão "Voltar" do painel de insights: regionais voltam para a lista, admin para a criação
+document.getElementById('btnVoltarDeInsights').addEventListener('click', () => {
+  if (isAdmin) { mostrarTelaCriacao(); } else { mostrarTelaLista(); }
+});
+document.getElementById('btnIrInsights').addEventListener('click', mostrarTelaInsights);
+document.getElementById('btnAtualizarInsights').addEventListener('click', () => carregarInsights());
+
+
